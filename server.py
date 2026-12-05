@@ -29,7 +29,7 @@ STATE_LOCK = threading.Lock()
 
 
 def load_env_file() -> None:
-    """Load simple KEY=value lines without overriding real environment values."""
+    """Load KEY=value lines, with the .env PORT setting taking precedence."""
     env_file = ROOT / ".env"
     if not env_file.is_file():
         return
@@ -41,7 +41,7 @@ def load_env_file() -> None:
         key, value = key.strip(), value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
             value = value[1:-1]
-        if key and key not in os.environ:
+        if key and (key not in os.environ or key == "PORT"):
             os.environ[key] = value
 
 
@@ -279,10 +279,16 @@ class VelvetHandler(BaseHTTPRequestHandler):
 def main() -> None:
     parser = argparse.ArgumentParser(description="Serve the Velvet bookmark wall with a password-protected admin route.")
     parser.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"), help="Interface to bind (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "4173")), help="Port to listen on (default: 4173)")
     args = parser.parse_args()
-    server = VelvetServer((args.host, args.port), VelvetHandler)
-    print(f"Velvet is running at http://{args.host}:{args.port}/")
+    try:
+        port = int(os.environ["PORT"])
+    except (KeyError, ValueError):
+        raise SystemExit("Set PORT to an integer from 1 to 65535 in .env before starting the server.") from None
+    if not 1 <= port <= 65535:
+        raise SystemExit("Set PORT to an integer from 1 to 65535 in .env before starting the server.")
+
+    server = VelvetServer((args.host, port), VelvetHandler)
+    print(f"Velvet is running at http://{args.host}:{port}/")
     print("The admin dashboard is password protected at /admin.")
     try:
         server.serve_forever()
