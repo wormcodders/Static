@@ -1,0 +1,296 @@
+"""Small, dependency-free web server for the Velvet bookmark wall."""
+
+from __future__ import annotations
+
+import argparse
+import hmac
+import html
+import mimetypes
+import os
+import posixpath
+import secrets
+import threading
+import time
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+
+ROOT = Path(__file__).resolve().parent
+SESSION_COOKIE = "velvet_admin"
+SESSION_LIFETIME = 12 * 60 * 60
+MAX_LOGIN_BODY = 8 * 1024
+MAX_FAILED_LOGINS = 5
+LOCKOUT_SECONDS = 60
+SESSIONS: dict[str, float] = {}
+FAILURES: dict[str, tuple[int, float]] = {}
+STATE_LOCK = threading.Lock()
+
+
+def load_env_file() -> None:
+    """Load simple KEY=value lines without overriding real environment values."""
+    env_file = ROOT / ".env"
+    if not env_file.is_file():
+        return
+    for raw_line in env_file.read_text(encoding="utf-8-sig").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key, value = key.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+load_env_file()
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
+COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "false").strip().lower() in {"1", "true", "yes", "on"}
+
+if len(ADMIN_PASSWORD) < 8:
+    raise SystemExit("Set ADMIN_PASSWORD to at least 8 characters in .env before starting the server.")
+
+
+class VelvetServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class VelvetHandler(BaseHTTPRequestHandler):
+    server_version = "Velvet"
+    sys_version = ""
+
+    def log_message(self, format: str, *args: object) -> None:
+        # Keep access logs useful without ever logging request bodies or passwords.
+        super().log_message(format, *args)
+
+    def _path(self) -> str:
+        decoded = unquote(urlsplit(self.path).path).replace("\\", "/")
+        # Win32 ignores trailing spaces and dots in path components. Normalize
+        # them before both route checks and filesystem access so /admin./ cannot
+        # bypass the protected route while resolving to the admin directory.
+        decoded = "/".join(part.rstrip(" .") for part in decoded.split("/"))
+        return posixpath.normpath("/" + decoded.lstrip("/"))
+
+    def _headers(self, path: str = "") -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https://s.wordpress.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'")
+        route = path.casefold()
+        if route == "/admin" or route.startswith("/admin/"):
+            self.send_header("Cache-Control", "no-store")
+
+    def _respond(self, status: int, body: bytes = b"", *, content_type: str = "text/plain; charset=utf-8", headers: dict[str, str] | None = None, head_only: bool = False, path: str = "") -> None:
+        self.send_response(status)
+        self._headers(path)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        if not head_only and body:
+            self.wfile.write(body)
+
+    def _redirect(self, location: str, *, head_only: bool = False, path: str = "", headers: dict[str, str] | None = None) -> None:
+        response_headers = {"Location": location}
+        response_headers.update(headers or {})
+        self._respond(303, b"", headers=response_headers, head_only=head_only, path=path)
+
+    def _session_token(self) -> str | None:
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+            token = cookie[SESSION_COOKIE].value if SESSION_COOKIE in cookie else None
+        except Exception:
+            return None
+        if not token:
+            return None
+        now = time.time()
+        with STATE_LOCK:
+            expires_at = SESSIONS.get(token)
+            if expires_at is None:
+                return None
+            if expires_at <= now:
+                SESSIONS.pop(token, None)
+                return None
+        return token
+
+    def _authenticated(self) -> bool:
+        return self._session_token() is not None
+
+    def _login_page(self, *, status: int = 200, message: str = "", head_only: bool = False) -> None:
+        template = (ROOT / "admin" / "login.html").read_text(encoding="utf-8")
+        body = template.replace("__ERROR__", html.escape(message)).encode("utf-8")
+        self._respond(status, body, content_type="text/html; charset=utf-8", head_only=head_only, path="/admin/login")
+
+    def _read_form(self) -> dict[str, list[str]] | None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return None
+        if length < 0 or length > MAX_LOGIN_BODY:
+            return None
+        content_type = self.headers.get_content_type()
+        if content_type != "application/x-www-form-urlencoded":
+            return None
+        raw = self.rfile.read(length)
+        try:
+            return parse_qs(raw.decode("utf-8"), keep_blank_values=True, max_num_fields=20)
+        except (UnicodeDecodeError, ValueError):
+            return None
+
+    def _same_origin_post(self) -> bool:
+        if self.headers.get("Sec-Fetch-Site", "").lower() == "cross-site":
+            return False
+        origin = self.headers.get("Origin")
+        return not origin or urlsplit(origin).netloc.lower() == self.headers.get("Host", "").lower()
+
+    def _locked_until(self, address: str) -> float:
+        now = time.time()
+        with STATE_LOCK:
+            count, blocked_until = FAILURES.get(address, (0, 0.0))
+            if blocked_until > now:
+                return blocked_until
+            if blocked_until:
+                FAILURES.pop(address, None)
+        return 0.0
+
+    def _record_failure(self, address: str) -> None:
+        now = time.time()
+        with STATE_LOCK:
+            count, blocked_until = FAILURES.get(address, (0, 0.0))
+            if blocked_until > now:
+                return
+            count += 1
+            FAILURES[address] = (0, now + LOCKOUT_SECONDS) if count >= MAX_FAILED_LOGINS else (count, 0.0)
+
+    def _serve_static(self, path: str, *, head_only: bool = False) -> None:
+        relative = "index.html" if path == "/" else path.lstrip("/")
+        if any(":" in part for part in relative.split("/")):
+            self._respond(404, b"Not found", path=path, head_only=head_only)
+            return
+        if path.endswith("/") and path != "/":
+            relative += "index.html"
+        file_path = (ROOT / relative).resolve()
+        try:
+            file_path.relative_to(ROOT)
+        except ValueError:
+            self._respond(404, b"Not found", path=path, head_only=head_only)
+            return
+        if any(part.startswith(".") for part in Path(relative).parts) or not file_path.is_file():
+            self._respond(404, b"Not found", path=path, head_only=head_only)
+            return
+        content_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+        if content_type.startswith("text/") or content_type in {"application/javascript", "application/json"}:
+            content_type += "; charset=utf-8"
+        try:
+            body = file_path.read_bytes()
+        except OSError:
+            self._respond(404, b"Not found", path=path, head_only=head_only)
+            return
+        self._respond(200, body, content_type=content_type, head_only=head_only, path=path)
+
+    def _dispatch_get(self, *, head_only: bool = False) -> None:
+        path = self._path()
+        route = path.casefold()
+        if route in {"/admin/login", "/admin/login/", "/admin/login.html"}:
+            self._login_page(head_only=head_only)
+            return
+        if route == "/admin":
+            if not self._authenticated():
+                self._redirect("/admin/login", head_only=head_only, path=path)
+                return
+            # _path() deliberately normalizes trailing slashes, so serve the
+            # index here instead of redirecting authenticated users to /admin/
+            # and back to /admin forever.
+            path = "/admin/"
+            route = "/admin/"
+        if route.startswith("/admin/") and not self._authenticated():
+            self._redirect("/admin/login", head_only=head_only, path=path)
+            return
+        self._serve_static(path, head_only=head_only)
+
+    def do_GET(self) -> None:
+        self._dispatch_get()
+
+    def do_HEAD(self) -> None:
+        self._dispatch_get(head_only=True)
+
+    def do_POST(self) -> None:
+        path = self._path()
+        route = path.casefold()
+        if route not in {"/admin/login", "/admin/logout"}:
+            self._respond(404, b"Not found", path=path)
+            return
+        if not self._same_origin_post():
+            self._respond(403, b"This form must be submitted from this site.", path=path)
+            return
+        form = self._read_form()
+        if form is None:
+            self._respond(400, b"Invalid form submission.", path=path)
+            return
+        if route == "/admin/login":
+            address = self.client_address[0]
+            blocked_until = self._locked_until(address)
+            if blocked_until:
+                retry = max(1, int(blocked_until - time.time()))
+                self._respond(429, f"Too many attempts. Try again in {retry} seconds.".encode("utf-8"), headers={"Retry-After": str(retry)}, path=path)
+                return
+            submitted = form.get("password", [""])[0]
+            if not hmac.compare_digest(submitted.encode("utf-8"), ADMIN_PASSWORD.encode("utf-8")):
+                self._record_failure(address)
+                self._login_page(status=401, message="That password didn’t match. Try again.")
+                return
+            with STATE_LOCK:
+                FAILURES.pop(address, None)
+                now = time.time()
+                for token, expiry in list(SESSIONS.items()):
+                    if expiry <= now:
+                        SESSIONS.pop(token, None)
+                token = secrets.token_urlsafe(32)
+                SESSIONS[token] = now + SESSION_LIFETIME
+            cookie = f"{SESSION_COOKIE}={token}; Path=/admin; Max-Age={SESSION_LIFETIME}; HttpOnly; SameSite=Strict"
+            if COOKIE_SECURE:
+                cookie += "; Secure"
+            self._redirect("/admin/", path=path, headers={"Set-Cookie": cookie})
+            return
+        if not self._authenticated():
+            self._redirect("/admin/login", path=path)
+            return
+        token = self._session_token()
+        if token:
+            with STATE_LOCK:
+                SESSIONS.pop(token, None)
+        expired = f"{SESSION_COOKIE}=; Path=/admin; Max-Age=0; HttpOnly; SameSite=Strict"
+        if COOKIE_SECURE:
+            expired += "; Secure"
+        self._redirect("/admin/login", path=path, headers={"Set-Cookie": expired})
+
+    def do_PUT(self) -> None:
+        self._respond(405, b"Method not allowed", headers={"Allow": "GET, HEAD, POST"}, path=self._path())
+
+    do_DELETE = do_PUT
+    do_PATCH = do_PUT
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Serve the Velvet bookmark wall with a password-protected admin route.")
+    parser.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"), help="Interface to bind (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "4173")), help="Port to listen on (default: 4173)")
+    args = parser.parse_args()
+    server = VelvetServer((args.host, args.port), VelvetHandler)
+    print(f"Velvet is running at http://{args.host}:{args.port}/")
+    print("The admin dashboard is password protected at /admin.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping Velvet.")
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

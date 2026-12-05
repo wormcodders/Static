@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#16080f" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>Velvet — admin sign in</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="login-canvas">
+    <div class="ambient ambient-one" aria-hidden="true"></div>
+    <div class="ambient ambient-two" aria-hidden="true"></div>
+    <div class="ambient ambient-three" aria-hidden="true"></div>
+    <a class="site-brand login-brand" href="/" aria-label="Back to bookmark wall"><span class="site-icon"><span class="default-icon">✳</span></span><span>Velvet</span><span class="site-dot">.</span></a>
+    <section class="login-card" aria-labelledby="login-title">
+      <div class="eyebrow"><span></span> THE CONTROL ROOM</div>
+      <h1 id="login-title">Come on <em>in.</em></h1>
+      <p>Enter your admin password to manage the wall.</p>
+      <form method="post" action="/admin/login">
+        <label class="field-label" for="password">ADMIN PASSWORD</label>
+        <input class="text-input login-input" id="password" name="password" type="password" autocomplete="current-password" required autofocus />
+        <p class="login-error" role="alert">__ERROR__</p>
+        <button class="save-button login-button" type="submit">Unlock the wall <span>↗</span></button>
+      </form>
+      <a class="login-back" href="/">← Back to the wall</a>
+    </section>
+  </main>
+</body>
+</html>

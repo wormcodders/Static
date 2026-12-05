@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <base href="/" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#16080f" />
+  <title>Velvet Admin — control room</title>
+  <link id="dynamic-favicon" rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='20' fill='%23bf4c75'/%3E%3Ctext x='50%25' y='54%25' text-anchor='middle' dominant-baseline='middle' font-size='40' fill='%23fff0ee'%3E%E2%9C%B3%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://s.wordpress.com" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body data-route="admin">
+  <main class="admin-canvas">
+    <div class="ambient ambient-one" aria-hidden="true"></div>
+    <div class="ambient ambient-two" aria-hidden="true"></div>
+    <div class="ambient ambient-three" aria-hidden="true"></div>
+    <header class="topbar admin-topbar">
+      <a class="site-brand" href="/" aria-label="Back to bookmark wall"><span class="site-icon"><span class="default-icon">✳</span></span><span id="site-name">Velvet</span><span class="site-dot">.</span><span class="admin-mark">ADMIN</span></a>
+      <a class="admin-access" href="/">VIEW WALL <span>↗</span></a>
+    </header>
+    <div class="admin-content">
+      <section class="admin-intro"><div class="eyebrow"><span></span> THE CONTROL ROOM</div><h1>Make it <em>yours.</em></h1><p>Shape the wall and decide what finds its way there.</p></section>
+      <div class="admin-columns">
+        <div class="admin-main-column">
+          <section class="admin-card" aria-labelledby="link-form-heading">
+            <div class="card-heading"><div><div class="card-kicker">CURATE THE WALL</div><h2 id="link-form-heading">Add a <em>link.</em></h2></div><span class="heading-spark">✳</span></div>
+            <form id="bookmark-form">
+              <input type="hidden" id="edit-id" />
+              <label class="field-label" for="url-input">WEBSITE URL <span>*</span></label>
+              <div class="url-input-wrap"><span class="url-icon">↗</span><input id="url-input" type="url" placeholder="https://somewhere.nice" required autocomplete="url" /></div>
+              <div class="preview-box"><span class="preview-fallback" id="preview-fallback">✳</span><img class="preview-image hidden" id="preview-image" alt="" /><div class="preview-copy"><span>PAGE PREVIEW</span><strong id="preview-title">Waiting on a URL</strong></div></div>
+              <div class="form-row"><div class="form-field"><label class="field-label" for="title-input">NAME ON YOUR WALL <small>OPTIONAL</small></label><input class="text-input" id="title-input" type="text" maxlength="70" placeholder="Use the site name" /></div><div class="form-field"><label class="field-label" for="ratio-input">TILE SHAPE</label><select class="text-input" id="ratio-input"><option value="4/3">Classic · 4:3</option><option value="1/1">Square · 1:1</option><option value="16/9">Wide · 16:9</option><option value="3/4">Portrait · 3:4</option></select></div></div>
+              <label class="advisory-option"><span class="switch-wrap"><input id="advisory-input" type="checkbox" /><span class="switch"></span></span><span class="advisory-copy"><b>18+ advisory</b><small>Ask before opening this link.</small></span><span class="mature-pill">18+</span></label>
+              <div class="form-actions"><button type="button" class="cancel-edit hidden" id="cancel-edit">Cancel edit</button><button type="submit" class="save-button" id="save-button">Add to the wall <span>↗</span></button></div>
+            </form>
+          </section>
+          <section class="admin-card settings-card" aria-labelledby="settings-heading">
+            <div class="card-heading"><div><div class="card-kicker">THE LITTLE DETAILS</div><h2 id="settings-heading">Site <em>identity.</em></h2></div><span class="heading-spark">✧</span></div>
+            <form id="settings-form">
+              <label class="field-label" for="site-title-input">WEBSITE TITLE</label><input class="text-input" id="site-title-input" type="text" maxlength="42" placeholder="Velvet" />
+              <div class="icon-settings"><div class="icon-preview" id="icon-preview"><span>✳</span></div><div class="icon-copy"><label class="field-label" for="site-icon-input">WEBSITE ICON <small>PNG, JPG, WEBP, ICO</small></label><input id="site-icon-input" type="file" accept="image/png,image/jpeg,image/webp,image/x-icon,.ico" /><p>Used in the page header and browser tab.</p></div><button class="text-button" type="button" id="clear-icon">Clear</button></div>
+              <div class="form-actions"><button class="save-button" type="submit">Save identity <span>↗</span></button></div>
+            </form>
+          </section>
+        </div>
+        <section class="admin-card saved-card" aria-labelledby="saved-heading">
+          <div class="card-heading saved-heading"><div><div class="card-kicker">YOUR COLLECTION</div><h2 id="saved-heading">On the <em>wall.</em> <span id="manage-count">00</span></h2></div><span class="saved-count-note">DRAG OR REORDER TILES</span></div>
+          <div class="manage-list" id="manage-list"></div>
+          <p class="saved-note">Drag a link or use the arrows to set its position in the wall. The tile group starts centered and reflows for smaller screens.</p>
+        </section>
+      </div>
+      <footer class="admin-footer"><span>PRIVATE BY DESIGN</span><div class="admin-footer-actions"><a href="/">BACK TO THE WALL ↗</a><form method="post" action="/admin/logout"><button type="submit">LOG OUT</button></form></div></footer>
+    </div>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
