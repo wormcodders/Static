@@ -29,7 +29,7 @@ STATE_LOCK = threading.Lock()
 
 
 def load_env_file() -> None:
-    """Load KEY=value lines, with the .env PORT setting taking precedence."""
+    """Load KEY=value lines as defaults without overriding the process environment."""
     env_file = ROOT / ".env"
     if not env_file.is_file():
         return
@@ -41,7 +41,7 @@ def load_env_file() -> None:
         key, value = key.strip(), value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
             value = value[1:-1]
-        if key and (key not in os.environ or key == "PORT"):
+        if key and key not in os.environ:
             os.environ[key] = value
 
 
@@ -278,7 +278,7 @@ class VelvetHandler(BaseHTTPRequestHandler):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Serve the Velvet bookmark wall with a password-protected admin route.")
-    parser.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"), help="Interface to bind (default: 127.0.0.1)")
+    parser.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"), help="Interface to bind (default: 0.0.0.0)")
     args = parser.parse_args()
     try:
         port = int(os.environ["PORT"])
