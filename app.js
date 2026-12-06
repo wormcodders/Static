@@ -70,6 +70,9 @@
       return `<article class="bookmark-card" style="--tile-ratio:${ratio};animation-delay:${Math.min(index,10)*35}ms">
         <button class="card-open" data-open-id="${esc(item.id)}" aria-label="Open ${esc(title)}${item.advisory ? ', 18 plus advisory' : ''}">
           <span class="card-cover"><span class="cover-fallback">✳</span><img src="${esc(image)}" alt="Preview of ${esc(title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.classList.add('no-image')" />${item.advisory ? '<span class="advisory-badge">18+</span>' : ''}<span class="card-domain">${esc(title)}</span></span>
+          <span class="lace-frame" aria-hidden="true"><span class="lace-side lace-side-left"></span><span class="lace-side lace-side-right"></span></span>
+          <span class="lingerie-accent lingerie-accent-bra" aria-hidden="true"></span>
+          <span class="lingerie-accent lingerie-accent-brief" aria-hidden="true"></span>
         </button>
       </article>`;
     }).join('');
@@ -104,7 +107,6 @@
     try { url = normalizeURL(item.url); } catch { showToast('This saved link is not a valid website address.'); return; }
     if (!item.advisory) { window.open(url,'_blank','noopener,noreferrer'); return; }
     pendingDestination = url;
-    $('#dialog-host').textContent = hostOf(url);
     $('#age-dialog').showModal();
     $('#dialog-cancel').focus();
   }
@@ -219,7 +221,11 @@
     if (!pendingDestination) { $('#age-dialog').close(); return; }
     const destination=pendingDestination; pendingDestination=''; $('#age-dialog').close(); window.open(destination,'_blank','noopener,noreferrer');
   });
-  $('#age-dialog')?.addEventListener('click',event => { if(event.target.id==='age-dialog') event.currentTarget.close(); });
+  $('#age-dialog')?.addEventListener('click',event => {
+    if (event.target !== event.currentTarget) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) event.currentTarget.close();
+  });
   $('#age-dialog')?.addEventListener('close',() => { pendingDestination=''; });
   $('#toast')?.addEventListener('click',event => event.currentTarget.classList.remove('show'));
 })();

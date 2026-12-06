@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="88" viewBox="0 0 120 88" fill="none">
+  <defs>
+    <linearGradient id="satin" x1="35" y1="30" x2="71" y2="82" gradientUnits="userSpaceOnUse"><stop stop-color="#b85878"/><stop offset=".5" stop-color="#65213f"/><stop offset="1" stop-color="#2b1328"/></linearGradient>
+    <pattern id="mesh" width="7" height="7" patternUnits="userSpaceOnUse"><path d="m0 0 7 7m0-7L0 7" stroke="#f7b8cb" stroke-opacity=".22" stroke-width=".6"/></pattern>
+  </defs>
+  <path d="M22 37V10c0-8 11-9 13 0l5 29M98 37V10c0-8-11-9-13 0l-5 29" stroke="#e6a4bb" stroke-width="2.5"/>
+  <path d="m8 49 12-10h80l12 10-4 18H12Z" fill="#331329" stroke="#ba728f" stroke-width="1.2"/>
+  <path id="cups" d="M20 32c17 0 27 9 37 20-2 15-10 25-23 25-17 0-22-18-14-45Zm80 0C83 32 73 41 63 52c2 15 10 25 23 25 17 0 22-18 14-45Z" fill="url(#satin)" stroke="#efb5c7" stroke-width="1.4"/>
+  <path d="M20 32c17 0 27 9 37 20-2 15-10 25-23 25-17 0-22-18-14-45Zm80 0C83 32 73 41 63 52c2 15 10 25 23 25 17 0 22-18 14-45Z" fill="url(#mesh)"/>
+  <path d="m20 35 3 5 5-2 2 6 6-1 1 6 6-1 1 6 6-1 4 5m46-23-3 5-5-2-2 6-6-1-1 6-6-1-1 6-6-1-4 5M28 48c-4 11 0 21 11 25m53-25c4 11 0 21-11 25" stroke="#e6a4bb" stroke-width=".9" stroke-linecap="round"/>
+  <path d="M60 55c-14-16-19 2 0 1 19 1 14-17 0-1Zm-1 2-6 13m8-13 6 13" fill="#a9446a" stroke="#efb5c7" stroke-width="1.1" stroke-linecap="round"/>
+  <circle cx="60" cy="56" r="2.5" fill="#efb5c7"/>
+</svg>

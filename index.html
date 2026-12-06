@@ -9,6 +9,7 @@
   <link id="dynamic-favicon" rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='20' fill='%23bf4c75'/%3E%3Ctext x='50%25' y='54%25' text-anchor='middle' dominant-baseline='middle' font-size='40' fill='%23fff0ee'%3E%E2%9C%B3%3C/text%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://s.wordpress.com" />
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/assets/wall-lace.css" />
 </head>
 <body data-route="wall">
   <main class="canvas">
@@ -21,13 +22,14 @@
     <section class="bookmark-grid" id="bookmark-grid" aria-label="Saved links"></section>
   </main>
   <dialog class="age-dialog" id="age-dialog" aria-labelledby="age-title">
-    <span class="dialog-ornament" aria-hidden="true">✳</span>
-    <div class="eyebrow">A QUICK HEADS-UP</div>
-    <h2 id="age-title">A grown-up<br /><em>corner of the web.</em></h2>
-    <p>This link was marked 18+. Confirm you’re an adult before continuing.</p>
-    <div class="dialog-destination"><span>↗</span><strong id="dialog-host">Website</strong><small>opens in a new tab</small></div>
-    <div class="dialog-actions"><button class="dialog-cancel" id="dialog-cancel">Not now</button><button class="dialog-continue" id="dialog-continue">I’m 18+, continue <span>↗</span></button></div>
-    <div class="dialog-foot">PLEASE VISIT RESPONSIBLY <span>♡</span></div>
+    <span class="lace-frame" aria-hidden="true"><span class="lace-side lace-side-left"></span><span class="lace-side lace-side-right"></span></span>
+    <span class="dialog-lingerie" aria-hidden="true"></span>
+    <h2 id="age-title">Are you <em>18 or older?</em></h2>
+    <div class="dialog-actions">
+      <button class="lingerie-choice choice-yes" id="dialog-continue" type="button" aria-label="Yes, I am 18 or older"><span class="choice-label">YES</span></button>
+      <button class="lingerie-choice choice-no" id="dialog-cancel" type="button" aria-label="No, go back" autofocus><span class="choice-label">NO</span></button>
+      <span class="lingerie-knot" aria-hidden="true"></span>
+    </div>
   </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/app.js"></script>

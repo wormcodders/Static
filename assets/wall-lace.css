@@ -1,0 +1,213 @@
+/* Lace shared by the bookmark tiles and age confirmation. */
+.lace-frame {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  overflow: hidden;
+  border: 1px solid #d693aa99;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.lace-frame::before,
+.lace-frame::after {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 24px;
+  content: "";
+  background: url('/assets/lace-trim.svg') left top / 40px 24px repeat-x;
+}
+.lace-frame::before { top: 0; }
+.lace-frame::after { bottom: 0; transform: scaleY(-1); }
+.lace-side {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  background: url('/assets/lace-side.svg') left top / 24px 40px repeat-y;
+}
+.lace-side-left { left: 0; }
+.lace-side-right { right: 0; transform: scaleX(-1); }
+
+.bookmark-card {
+  border-color: #bc6d8b66;
+  border-radius: 10px;
+  box-shadow: 0 6px 30px #09040a55, 0 0 0 3px #14081080;
+}
+.bookmark-card:hover,
+.bookmark-card:focus-within {
+  border-color: #efb6c6aa;
+  box-shadow: 0 12px 36px #09040a85, 0 0 22px #e3528133;
+}
+.bookmark-card:focus-within { outline: 2px solid var(--pink); outline-offset: 4px; }
+.card-domain { left: 26px; right: 75px; bottom: 27px; font-size: 12px; }
+.advisory-badge { top: 22px; right: 24px; font-size: 10px; }
+.lingerie-accent {
+  position: absolute;
+  z-index: 5;
+  display: block;
+  background: center / contain no-repeat;
+  filter: drop-shadow(0 3px 4px #10060cbb);
+  pointer-events: none;
+}
+.lingerie-accent-bra {
+  top: 11px;
+  left: 12px;
+  width: clamp(68px, 17vw, 88px);
+  aspect-ratio: 120 / 88;
+  background-image: url('/assets/lingerie-bra.svg');
+  transform: rotate(-17deg);
+}
+.lingerie-accent-brief {
+  right: 12px;
+  bottom: 10px;
+  width: 43px;
+  aspect-ratio: 76 / 82;
+  background-image: url('/assets/lingerie-brief.svg');
+  transform: rotate(14deg);
+}
+
+/* The pair of cups remain native, labelled keyboard-accessible buttons. */
+.age-dialog {
+  width: min(440px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 38px 36px 40px;
+  overflow: auto;
+  border: 1px solid #d693aa99;
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 50% 0, #65213c88, transparent 65%), linear-gradient(145deg, #321122, #1c0b18);
+  text-align: center;
+  box-shadow: 0 25px 95px #080208cc, 0 0 55px #ba38651c;
+}
+.age-dialog::backdrop { background: #0d050bd9; backdrop-filter: blur(8px); }
+.dialog-lingerie {
+  display: block;
+  width: 86px;
+  aspect-ratio: 120 / 88;
+  margin: 0 auto 14px;
+  background: url('/assets/lingerie-bra.svg') center / contain no-repeat;
+  filter: drop-shadow(0 4px 9px #0d030944);
+  transform: rotate(-6deg);
+}
+.age-dialog h2 {
+  position: relative;
+  margin: 0;
+  font: 500 28px / 1.35 var(--serif);
+  letter-spacing: -.45px;
+}
+.age-dialog h2 em { color: #f3a2b8; white-space: nowrap; }
+.dialog-actions {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  max-width: 300px;
+  margin: 42px auto 0;
+  isolation: isolate;
+}
+.dialog-actions::before {
+  position: absolute;
+  z-index: -1;
+  top: -24px;
+  right: 15px;
+  left: 15px;
+  height: 57px;
+  border: 3px double #d693aacc;
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  content: "";
+  pointer-events: none;
+}
+.lingerie-choice {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  height: 108px;
+  overflow: hidden;
+  padding: 10px 0 0;
+  border: 1px solid #e7a2ba;
+  color: #fff4f2;
+  background:
+    repeating-linear-gradient(45deg, #fbd0e00c 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(-45deg, #fbd0e00c 0 1px, transparent 1px 7px),
+    radial-gradient(ellipse at 45% 25%, #d27a9344, transparent 70%),
+    linear-gradient(145deg, #983f62, #591b3c 75%);
+  box-shadow: inset 0 -7px 12px #18071670, inset 0 2px 4px #fbd0e024, 0 5px 12px #0d030966;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: filter .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+.choice-yes { border-radius: 18% 62% 48% 46% / 24% 57% 51% 66%; }
+.choice-no {
+  border-radius: 62% 18% 46% 48% / 57% 24% 66% 51%;
+  background-color: #47152e;
+}
+.lingerie-choice::before {
+  position: absolute;
+  top: 10px;
+  right: -8px;
+  left: -8px;
+  height: 24px;
+  content: "";
+  background: url('/assets/lace-trim.svg') left top / 30px 18px repeat-x;
+  transform: rotate(15deg);
+  pointer-events: none;
+}
+.choice-no::before { transform: rotate(-15deg); }
+.lingerie-choice::after {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  left: 10px;
+  height: 69%;
+  border-bottom: 1px solid #efb6c663;
+  border-left: 1px solid #efb6c63d;
+  border-radius: 50%;
+  content: "";
+  transform: rotate(-18deg);
+  pointer-events: none;
+}
+.choice-no::after { transform: rotate(18deg); border-right: 1px solid #efb6c63d; border-left: 0; }
+.choice-label { position: relative; z-index: 1; font-size: 15px; font-weight: 700; letter-spacing: 2px; text-shadow: 0 2px 7px #1a0818; }
+.lingerie-choice:hover { filter: brightness(1.16); transform: translateY(-2px); }
+.lingerie-choice:active { transform: translateY(1px); }
+.lingerie-choice:focus-visible { outline: 3px solid #ffccda; outline-offset: 4px; box-shadow: inset 0 0 0 3px #29101e, 0 0 18px #eb698f66; }
+.lingerie-knot {
+  position: absolute;
+  z-index: 2;
+  top: 40px;
+  left: 50%;
+  width: 10px;
+  height: 12px;
+  border: 1px solid #e7a2ba;
+  border-radius: 4px;
+  background: #a6436b;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.lingerie-knot::before,
+.lingerie-knot::after {
+  position: absolute;
+  top: -5px;
+  width: 17px;
+  height: 18px;
+  border: 1px solid #e7a2ba;
+  background: linear-gradient(145deg, #af5575, #511b3c);
+  content: "";
+}
+.lingerie-knot::before { right: 6px; border-radius: 5px 80% 10% 80%; transform: rotate(-15deg); }
+.lingerie-knot::after { left: 6px; border-radius: 80% 5px 80% 10%; transform: rotate(15deg); }
+
+@media (max-width: 390px) {
+  .age-dialog { padding: 35px 28px 34px; }
+  .age-dialog h2 { font-size: 25px; }
+  .dialog-actions { gap: 10px; margin-top: 38px; }
+  .lingerie-choice { height: 94px; }
+  .lingerie-knot { top: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lingerie-choice { transition: none; }
+  .lingerie-choice:hover, .lingerie-choice:active { transform: none; }
+}
