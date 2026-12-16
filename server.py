@@ -135,6 +135,8 @@ class VelvetHandler(BaseHTTPRequestHandler):
             self._json(400, {"error": str(error)}, path=path)
         except StorageError:
             self._json(503, {"error": "Shared storage is unavailable. Your changes were not confirmed; try again."}, path=path)
+        except Exception:
+            self._json(500, {"error": "The server hit an unexpected error while saving."}, path=path)
         else:
             self._json(200, state, path=path)
 
@@ -253,6 +255,8 @@ class VelvetHandler(BaseHTTPRequestHandler):
                 self._json(200, self.server.store.read(), path=path, head_only=head_only)
             except StorageError:
                 self._json(503, {"error": "The shared wall could not be loaded. Please try again."}, path=path, head_only=head_only)
+            except Exception:
+                self._json(500, {"error": "The server hit an unexpected error while loading the wall."}, path=path, head_only=head_only)
             return
         if route in {"/admin/login", "/admin/login/", "/admin/login.html"}:
             self._login_page(head_only=head_only)

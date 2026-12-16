@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import binascii
 import copy
+import http.client
 import importlib
 import json
 import re
@@ -311,7 +312,7 @@ class RenderEnvironmentStore:
                 return None
             error.close()
             raise StorageError("Render environment storage is unavailable. Check the API key permissions and service configuration.") from None
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError, ValueError):
             raise StorageError("Render environment storage is unavailable. Check the API key and network connection.") from None
 
     @staticmethod

@@ -48,9 +48,19 @@
         method:payload ? 'POST' : 'GET', credentials:'same-origin', cache:'no-store', signal:controller.signal,
         ...(payload ? {headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)} : {})
       });
-      const data = await response.json();
-      if (!response.ok) { const error = new Error(data.error || 'The shared wall could not be saved.'); error.status=response.status; throw error; }
-      if (!Array.isArray(data.bookmarks) || !data.settings || !Number.isInteger(data.revision)) throw new Error('The server returned invalid site data.');
+      const raw = await response.text();
+      let data = null;
+      if (raw) {
+        try { data = JSON.parse(raw); }
+        catch {
+          if (response.status === 404) {
+            throw new Error('The shared storage API (/api/site) was not found (HTTP 404). Deploy this app as a Python Web Service running server.py rather than a Static Site.');
+          }
+          throw new Error(`The server returned a non-JSON response (HTTP ${response.status || 'unknown'}). Check that server.py is running and inspect the server logs.`);
+        }
+      }
+      if (!response.ok) { const error = new Error(data?.error || `The shared wall request failed (HTTP ${response.status}).`); error.status=response.status; throw error; }
+      if (!data || !Array.isArray(data.bookmarks) || !data.settings || !Number.isInteger(data.revision)) throw new Error('The server returned invalid site data.');
       return data;
     } catch(error) {
       if (error.name === 'AbortError' || error instanceof TypeError) throw new Error('Could not reach shared storage. Check your connection and try again.');
