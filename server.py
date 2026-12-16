@@ -83,9 +83,9 @@ class VelvetHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "same-origin")
-        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https://s.wordpress.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https://s.wordpress.com https://*.wp.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'")
         route = path.casefold()
-        if route == "/admin" or route.startswith("/admin/") or route == "/api/site":
+        if route in {"/", "/index.html", "/app.js", "/styles.css", "/admin", "/api/site"} or route.startswith("/admin/") or route.startswith("/assets/"):
             self.send_header("Cache-Control", "no-store")
 
     def _respond(self, status: int, body: bytes = b"", *, content_type: str = "text/plain; charset=utf-8", headers: dict[str, str] | None = None, head_only: bool = False, path: str = "") -> None:
@@ -229,7 +229,13 @@ class VelvetHandler(BaseHTTPRequestHandler):
         if any(part.startswith(".") for part in Path(relative).parts) or not file_path.is_file():
             self._respond(404, b"Not found", path=path, head_only=head_only)
             return
-        content_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+        explicit_types = {
+            ".html": "text/html",
+            ".css": "text/css",
+            ".js": "text/javascript",
+            ".svg": "image/svg+xml",
+        }
+        content_type = explicit_types.get(file_path.suffix.lower()) or mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
         if content_type.startswith("text/") or content_type in {"application/javascript", "application/json"}:
             content_type += "; charset=utf-8"
         try:

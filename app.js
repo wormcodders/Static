@@ -42,7 +42,7 @@
   }
   async function requestState(payload) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(),15000);
+    const timeout = setTimeout(() => controller.abort(),25000);
     try {
       const response = await fetch(payload ? '/admin/api/site' : '/api/site', {
         method:payload ? 'POST' : 'GET', credentials:'same-origin', cache:'no-store', signal:controller.signal,
@@ -167,13 +167,14 @@
       const image = item.image || screenshotURL(item.url);
       return `<article class="bookmark-card" style="--tile-ratio:${ratio};animation-delay:${Math.min(index,10)*35}ms">
         <button class="card-open" data-open-id="${esc(item.id)}" aria-label="Open ${esc(title)}${item.advisory ? ', 18 plus advisory' : ''}">
-          <span class="card-cover"><span class="cover-fallback">✳</span><img src="${esc(image)}" alt="Preview of ${esc(title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.classList.add('no-image')" />${item.advisory ? '<span class="advisory-badge">18+</span>' : ''}<span class="card-domain">${esc(title)}</span></span>
+          <span class="card-cover"><span class="cover-fallback">✳</span><img src="${esc(image)}" alt="Preview of ${esc(title)}" loading="lazy" referrerpolicy="no-referrer" />${item.advisory ? '<span class="advisory-badge">18+</span>' : ''}<span class="card-domain">${esc(title)}</span></span>
           <span class="lace-frame" aria-hidden="true"><span class="lace-side lace-side-left"></span><span class="lace-side lace-side-right"></span></span>
           <span class="lingerie-accent lingerie-accent-bra" aria-hidden="true"></span>
           <span class="lingerie-accent lingerie-accent-brief" aria-hidden="true"></span>
         </button>
       </article>`;
     }).join('');
+    $$('.card-cover img',grid).forEach(img => img.addEventListener('error',() => img.parentElement?.classList.add('no-image')));
     $$('.card-open',grid).forEach(button => button.addEventListener('click',() => openBookmark(button.dataset.openId)));
   }
   function renderManageList() {
@@ -183,8 +184,9 @@
     list.innerHTML = bookmarks.map((item,index) => {
       const host = hostOf(item.url);
       const image = item.image || screenshotURL(item.url,220);
-      return `<div class="manage-row" draggable="true" data-row-id="${esc(item.id)}"><div class="manage-thumb"><img src="${esc(image)}" alt="" loading="lazy" onerror="this.remove();this.parentElement.textContent='✳'" /></div><div class="manage-info"><strong>${esc(item.title || host)}</strong><small>${esc(host)} · ${safeRatios.has(item.ratio) ? item.ratio.replace('/',' : ') : '4 : 3'}</small></div>${item.advisory ? '<span class="manage-adult">18+</span>' : ''}<div class="manage-actions"><button type="button" data-move="-1" data-move-id="${esc(item.id)}" aria-label="Move ${esc(item.title || host)} up" ${index===0?'disabled':''}>↑</button><button type="button" data-move="1" data-move-id="${esc(item.id)}" aria-label="Move ${esc(item.title || host)} down" ${index===bookmarks.length-1?'disabled':''}>↓</button><button type="button" data-edit-id="${esc(item.id)}" aria-label="Edit ${esc(item.title || host)}">✎</button><button type="button" data-delete-id="${esc(item.id)}" aria-label="Remove ${esc(item.title || host)}">×</button></div></div>`;
+      return `<div class="manage-row" draggable="true" data-row-id="${esc(item.id)}"><div class="manage-thumb"><img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer" /></div><div class="manage-info"><strong>${esc(item.title || host)}</strong><small>${esc(host)} · ${safeRatios.has(item.ratio) ? item.ratio.replace('/',' : ') : '4 : 3'}</small></div>${item.advisory ? '<span class="manage-adult">18+</span>' : ''}<div class="manage-actions"><button type="button" data-move="-1" data-move-id="${esc(item.id)}" aria-label="Move ${esc(item.title || host)} up" ${index===0?'disabled':''}>↑</button><button type="button" data-move="1" data-move-id="${esc(item.id)}" aria-label="Move ${esc(item.title || host)} down" ${index===bookmarks.length-1?'disabled':''}>↓</button><button type="button" data-edit-id="${esc(item.id)}" aria-label="Edit ${esc(item.title || host)}">✎</button><button type="button" data-delete-id="${esc(item.id)}" aria-label="Remove ${esc(item.title || host)}">×</button></div></div>`;
     }).join('');
+    $$('.manage-thumb img',list).forEach(img => img.addEventListener('error',() => { const thumb=img.parentElement; img.remove(); if (thumb) thumb.textContent='✳'; }));
     $$('[data-edit-id]',list).forEach(button => button.addEventListener('click',() => editBookmark(button.dataset.editId)));
     $$('[data-delete-id]',list).forEach(button => button.addEventListener('click',() => deleteBookmark(button.dataset.deleteId)));
     $$('[data-move-id]',list).forEach(button => button.addEventListener('click',() => moveBookmark(button.dataset.moveId,Number(button.dataset.move))));
@@ -235,10 +237,10 @@
   function setPreview(src) {
     const image = $('#preview-image');
     const fallback = $('#preview-fallback');
-    image.classList.remove('hidden'); fallback.classList.add('hidden');
-    image.src = src;
     image.onload = () => { image.classList.remove('hidden'); fallback.classList.add('hidden'); };
     image.onerror = () => { image.classList.add('hidden'); fallback.classList.remove('hidden'); };
+    image.classList.remove('hidden'); fallback.classList.add('hidden');
+    image.src = src;
   }
   function schedulePreview() {
     clearTimeout(previewTimer);
@@ -314,7 +316,7 @@
       if (bookmarks.some(item => item.url===url && item.id!==editId)) { showToast('That link is already on your wall.'); return; }
       const previous=bookmarks.find(item=>item.id===editId);
       const ratio=$('#ratio-input').value;
-      const item={id:editId || `link-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,url,title:$('#title-input').value.trim() || hostOf(url),ratio:safeRatios.has(ratio)?ratio:'4/3',advisory:$('#advisory-input').checked,image:previous?.image || ''};
+      const item={id:editId || `link-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,url,title:($('#title-input').value.trim() || hostOf(url)).slice(0,70),ratio:safeRatios.has(ratio)?ratio:'4/3',advisory:$('#advisory-input').checked,image:previous?.image || ''};
       const next=previous ? bookmarks.map(entry=>entry.id===editId?item:entry) : [item,...bookmarks];
       if (await saveSite(next)) { resetLinkForm(); showToast(previous?'Your changes are saved for everyone.':'Added to the shared wall.'); }
     });
