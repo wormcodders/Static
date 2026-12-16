@@ -1,10 +1,11 @@
-"""Small, dependency-free web server for the Velvet bookmark wall."""
+"""Web server for the Velvet bookmark wall and its shared site database."""
 
 from __future__ import annotations
 
 import argparse
 import hmac
 import html
+import json
 import mimetypes
 import os
 import posixpath
@@ -16,11 +17,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from storage import ConflictError, RenderEnvironmentStore, SiteStore, StorageError, ValidationError
+
 
 ROOT = Path(__file__).resolve().parent
 SESSION_COOKIE = "velvet_admin"
 SESSION_LIFETIME = 12 * 60 * 60
 MAX_LOGIN_BODY = 8 * 1024
+MAX_SITE_BODY = 8 * 1024 * 1024
 MAX_FAILED_LOGINS = 5
 LOCKOUT_SECONDS = 60
 SESSIONS: dict[str, float] = {}
@@ -56,6 +60,7 @@ if len(ADMIN_PASSWORD) < 8:
 class VelvetServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    store: SiteStore
 
 
 class VelvetHandler(BaseHTTPRequestHandler):
@@ -80,7 +85,7 @@ class VelvetHandler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https://s.wordpress.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'")
         route = path.casefold()
-        if route == "/admin" or route.startswith("/admin/"):
+        if route == "/admin" or route.startswith("/admin/") or route == "/api/site":
             self.send_header("Cache-Control", "no-store")
 
     def _respond(self, status: int, body: bytes = b"", *, content_type: str = "text/plain; charset=utf-8", headers: dict[str, str] | None = None, head_only: bool = False, path: str = "") -> None:
@@ -98,6 +103,40 @@ class VelvetHandler(BaseHTTPRequestHandler):
         response_headers = {"Location": location}
         response_headers.update(headers or {})
         self._respond(303, b"", headers=response_headers, head_only=head_only, path=path)
+
+    def _json(self, status: int, value: dict, *, path: str, head_only: bool = False) -> None:
+        body = json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        self._respond(status, body, content_type="application/json; charset=utf-8", path=path, head_only=head_only)
+
+    def _save_site(self, path: str) -> None:
+        if not self._authenticated():
+            self._json(401, {"error": "Your admin session expired. Sign in again before saving."}, path=path)
+            return
+        if not self._same_origin_post() or self.headers.get_content_type() != "application/json":
+            self._json(403, {"error": "Save changes from this site's admin dashboard."}, path=path)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if not 0 < length <= MAX_SITE_BODY or self.headers.get("Transfer-Encoding"):
+            self._json(413, {"error": "The site data is too large or the request length is invalid."}, path=path)
+            return
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            self._json(400, {"error": "Send valid site data."}, path=path)
+            return
+        try:
+            state = self.server.store.save(payload)
+        except ConflictError:
+            self._json(409, {"error": "The wall changed in another admin tab. The latest version has been loaded; review it and try again."}, path=path)
+        except ValidationError as error:
+            self._json(400, {"error": str(error)}, path=path)
+        except StorageError:
+            self._json(503, {"error": "Shared storage is unavailable. Your changes were not confirmed; try again."}, path=path)
+        else:
+            self._json(200, state, path=path)
 
     def _session_token(self) -> str | None:
         cookie = SimpleCookie()
@@ -174,6 +213,13 @@ class VelvetHandler(BaseHTTPRequestHandler):
             return
         if path.endswith("/") and path != "/":
             relative += "index.html"
+        # Only publish the app's static assets. In particular, never serve a
+        # database, source file, export, or configuration from the project root.
+        allowed = relative in {"index.html", "app.js", "styles.css", "admin/index.html"}
+        allowed_asset = relative.startswith("assets/") and Path(relative).suffix.lower() in {".css", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".ico", ".woff", ".woff2"}
+        if not (allowed or allowed_asset):
+            self._respond(404, b"Not found", path=path, head_only=head_only)
+            return
         file_path = (ROOT / relative).resolve()
         try:
             file_path.relative_to(ROOT)
@@ -196,6 +242,12 @@ class VelvetHandler(BaseHTTPRequestHandler):
     def _dispatch_get(self, *, head_only: bool = False) -> None:
         path = self._path()
         route = path.casefold()
+        if route == "/api/site":
+            try:
+                self._json(200, self.server.store.read(), path=path, head_only=head_only)
+            except StorageError:
+                self._json(503, {"error": "The shared wall could not be loaded. Please try again."}, path=path, head_only=head_only)
+            return
         if route in {"/admin/login", "/admin/login/", "/admin/login.html"}:
             self._login_page(head_only=head_only)
             return
@@ -222,6 +274,9 @@ class VelvetHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         path = self._path()
         route = path.casefold()
+        if route == "/admin/api/site":
+            self._save_site(path)
+            return
         if route not in {"/admin/login", "/admin/logout"}:
             self._respond(404, b"Not found", path=path)
             return
@@ -287,7 +342,28 @@ def main() -> None:
     if not 1 <= port <= 65535:
         raise SystemExit("Set PORT to an integer from 1 to 65535 in .env before starting the server.")
 
+    database_url = os.environ.get("DATABASE_URL", "").strip()
+    render_api_key = os.environ.get("RENDER_API_KEY", "").strip()
+    render_service_id = os.environ.get("RENDER_SERVICE_ID", "").strip()
+    sqlite_path = Path(os.environ.get("SQLITE_PATH", "data/velvet.sqlite3"))
+    if render_api_key and not render_service_id:
+        raise SystemExit("RENDER_SERVICE_ID is required with RENDER_API_KEY. Render supplies it automatically to web services.")
+    if render_api_key and database_url:
+        raise SystemExit("Choose one shared storage backend: unset DATABASE_URL to use Render environment storage, or unset RENDER_API_KEY to use PostgreSQL.")
+    if os.environ.get("RENDER", "").lower() == "true" and not render_api_key and not database_url and not sqlite_path.is_absolute():
+        raise SystemExit("On Render, set DATABASE_URL for a persistent Postgres database, or set SQLITE_PATH to a file on an attached persistent disk. Refusing ephemeral local storage.")
+    if not sqlite_path.is_absolute():
+        sqlite_path = ROOT / sqlite_path
+    try:
+        if render_api_key:
+            store = RenderEnvironmentStore(render_api_key, render_service_id)
+        else:
+            store = SiteStore(database_url=database_url, sqlite_path=sqlite_path)
+        store.initialize()
+    except (StorageError, ValueError):
+        raise SystemExit("Could not initialize shared storage. Check RENDER_API_KEY and its service environment read/write permissions, DATABASE_URL (and install requirements.txt), or SQLITE_PATH permissions. No credentials were logged.") from None
     server = VelvetServer((args.host, port), VelvetHandler)
+    server.store = store
     print(f"Velvet is running at http://{args.host}:{port}/")
     print("The admin dashboard is password protected at /admin.")
     try:

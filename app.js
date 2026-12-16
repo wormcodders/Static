@@ -19,21 +19,119 @@
     try { const value = JSON.parse(localStorage.getItem(key)); return value ?? fallback; }
     catch { return fallback; }
   }
-  let bookmarks = readJSON(BOOKMARK_KEY, []);
-  if (!Array.isArray(bookmarks)) bookmarks = [];
-  const beforeMigration = bookmarks.length;
-  bookmarks = bookmarks.filter(item => item && !String(item.id || '').startsWith('sample-')).map(item => ({...item, ratio: safeRatios.has(item.ratio) ? item.ratio : '4/3'}));
-  let settings = readJSON(SETTINGS_KEY, {});
-  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) settings = {};
-  settings = { title: typeof settings.title === 'string' && settings.title.trim() ? settings.title.trim().slice(0,42) : DEFAULT_TITLE, icon: typeof settings.icon === 'string' && /^data:image\/(png|jpeg|webp|x-icon|vnd\.microsoft\.icon);base64,/i.test(settings.icon) && settings.icon.length < MAX_ICON_BYTES * 1.5 ? settings.icon : '' };
+  let bookmarks = [];
+  let settings = {title:DEFAULT_TITLE,icon:''};
+  let revision = 0;
+  let loaded = false;
+  let saving = false;
+  let legacyImported = false;
+  const defaultFavicon = $('#dynamic-favicon')?.href;
 
-  function saveBookmarks() {
-    try { localStorage.setItem(BOOKMARK_KEY, JSON.stringify(bookmarks)); }
-    catch { showToast('This browser could not save your links.'); }
+  function setStatus(message, isError=false) {
+    const target = $(isAdmin ? '#storage-status' : '#wall-status');
+    if (!target) return;
+    target.textContent = message;
+    target.classList.toggle('hidden', !message);
+    target.classList.toggle('storage-error', isError);
   }
-  function saveSettings() {
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }
-    catch { showToast('This browser could not save your site settings.'); }
+  function setAdminBusy(busy) {
+    if (!isAdmin) return;
+    $$('#bookmark-form input, #bookmark-form select, #bookmark-form button, #settings-form input, #settings-form button, #manage-list button, #import-browser').forEach(input => { input.disabled=busy; });
+    $$('.manage-row').forEach(row => { row.draggable=!busy; });
+    if (!busy) renderManageList();
+  }
+  async function requestState(payload) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(),15000);
+    try {
+      const response = await fetch(payload ? '/admin/api/site' : '/api/site', {
+        method:payload ? 'POST' : 'GET', credentials:'same-origin', cache:'no-store', signal:controller.signal,
+        ...(payload ? {headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)} : {})
+      });
+      const data = await response.json();
+      if (!response.ok) { const error = new Error(data.error || 'The shared wall could not be saved.'); error.status=response.status; throw error; }
+      if (!Array.isArray(data.bookmarks) || !data.settings || !Number.isInteger(data.revision)) throw new Error('The server returned invalid site data.');
+      return data;
+    } catch(error) {
+      if (error.name === 'AbortError' || error instanceof TypeError) throw new Error('Could not reach shared storage. Check your connection and try again.');
+      throw error;
+    } finally { clearTimeout(timeout); }
+  }
+  function adoptState(data) {
+    bookmarks=data.bookmarks; settings=data.settings; revision=data.revision; loaded=true;
+    updateIdentity(); renderWall(); renderManageList(); updateImportNotice();
+    $('#bookmark-grid')?.setAttribute('aria-busy','false');
+  }
+  async function loadSite() {
+    setAdminBusy(true);
+    try {
+      adoptState(await requestState());
+      if (isAdmin) loadSettingsForm();
+      setStatus('');
+    } catch(error) { setStatus(`${error.message} Reload this page to retry.`,true); }
+    finally { setAdminBusy(!loaded); }
+  }
+  async function saveSite(nextBookmarks=bookmarks,nextSettings=settings) {
+    if (!loaded || saving) return false;
+    saving=true; setAdminBusy(true); setStatus('Saving shared dashboard…');
+    try {
+      adoptState(await requestState({bookmarks:nextBookmarks,settings:nextSettings,revision}));
+      setStatus(''); return true;
+    } catch(error) {
+      if (error.status === 409) {
+        try { adoptState(await requestState()); }
+        catch { loaded=false; error.message='The wall changed in another admin tab, but the latest data could not be loaded. Your input is still here. Reload before saving again.'; }
+      }
+      setStatus(error.message,true); showToast(error.message); return false;
+    } finally { saving=false; setAdminBusy(!loaded); }
+  }
+  function legacyBookmarks() {
+    const value=readJSON(BOOKMARK_KEY,[]);
+    return Array.isArray(value) ? value.filter(item => item && !String(item.id || '').startsWith('sample-')) : [];
+  }
+  function legacyImage(value,maxBytes=Infinity) {
+    if (typeof value !== 'string' || value.length>650*1024) return '';
+    const match=/^data:image\/(png|jpeg|webp|x-icon|vnd\.microsoft\.icon);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+    if (!match) return '';
+    try {
+      const raw=atob(match[2]);
+      if (raw.length>maxBytes) return '';
+      const valid={png:raw.startsWith('\x89PNG\r\n\x1a\n'),jpeg:raw.startsWith('\xff\xd8\xff'),webp:raw.startsWith('RIFF') && raw.slice(8,12)==='WEBP','x-icon':raw.startsWith('\x00\x00\x01\x00'),'vnd.microsoft.icon':raw.startsWith('\x00\x00\x01\x00')}[match[1]];
+      return valid ? value : '';
+    } catch { return ''; }
+  }
+  function updateImportNotice() {
+    if (!isAdmin) return;
+    const old=legacyBookmarks();
+    const fresh=old.filter(item => !bookmarks.some(saved => saved.url === item.url));
+    const oldSettings=readJSON(SETTINGS_KEY,{});
+    const hasIdentity=revision === 0 && oldSettings && (oldSettings.title || oldSettings.icon);
+    const visible=!legacyImported && (fresh.length > 0 || hasIdentity);
+    $('#browser-import').classList.toggle('hidden',!visible);
+    $('#import-summary').textContent=`${fresh.length} saved link${fresh.length === 1 ? '' : 's'} can be published for everyone.${hasIdentity ? ' Your saved site title and icon can be imported too.' : ' Existing shared links and site identity will be kept.'}`;
+  }
+  async function importBrowserData() {
+    if (!loaded || saving) return;
+    const additions=[];
+    let skipped=0;
+    let resetImages=0;
+    for (const old of legacyBookmarks()) {
+      let url;
+      try { url=normalizeURL(old.url); } catch { skipped++; continue; }
+      if (bookmarks.some(item => item.url === url) || additions.some(item => item.url === url)) continue;
+      const image=legacyImage(old.image);
+      if (old.image && !image) resetImages++;
+      additions.push({id:`import-${Date.now()}-${additions.length}`,url,title:String(old.title || hostOf(url)).slice(0,70),ratio:safeRatios.has(old.ratio)?old.ratio:'4/3',advisory:Boolean(old.advisory),image});
+    }
+    let nextSettings=settings;
+    if (revision === 0) {
+      const old=readJSON(SETTINGS_KEY,{});
+      if (old && typeof old === 'object') nextSettings={title:typeof old.title === 'string' ? old.title.trim().slice(0,42) || DEFAULT_TITLE : DEFAULT_TITLE,icon:legacyImage(old.icon,MAX_ICON_BYTES)};
+    }
+    if (!window.confirm(`Publish ${additions.length} browser bookmark${additions.length === 1 ? '' : 's'} to the shared wall for everyone? Existing shared links will be kept.${revision === 0 ? ' The saved browser site identity will also be imported if available.' : ''}${skipped ? ` ${skipped} invalid link(s) will be skipped.` : ''}${resetImages ? ` ${resetImages} unsupported saved image(s) will use automatic previews.` : ''}`)) return;
+    if (await saveSite([...additions,...bookmarks],nextSettings)) {
+      legacyImported=true; updateImportNotice(); loadSettingsForm(); showToast('Browser bookmarks are now shared with everyone.');
+    }
   }
   function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./,''); } catch { return ''; } }
   function normalizeURL(value) {
@@ -54,7 +152,7 @@
     $$('.site-brand #site-name').forEach(el => { el.textContent = settings.title; });
     document.title = `${settings.title} · ${isAdmin ? 'Admin' : 'Bookmarks'}`;
     const favicon = $('#dynamic-favicon');
-    if (favicon && settings.icon) favicon.href = settings.icon;
+    if (favicon) favicon.href = settings.icon || defaultFavicon;
     $$('.site-icon').forEach(slot => {
       slot.innerHTML = settings.icon ? `<img src="${esc(settings.icon)}" alt="" />` : `<span class="default-icon">${DEFAULT_ICON}</span>`;
     });
@@ -110,20 +208,24 @@
     $('#age-dialog').showModal();
     $('#dialog-cancel').focus();
   }
-  function moveBookmark(id,direction) {
+  async function moveBookmark(id,direction) {
+    if (!loaded || saving) return;
     const from = bookmarks.findIndex(item => item.id === id);
     const to = from + direction;
     if (from < 0 || to < 0 || to >= bookmarks.length) return;
-    [bookmarks[from],bookmarks[to]] = [bookmarks[to],bookmarks[from]];
-    saveBookmarks(); renderWall(); renderManageList();
+    const next=[...bookmarks];
+    [next[from],next[to]] = [next[to],next[from]];
+    await saveSite(next);
   }
-  function reorderBookmarks(movedId,targetId) {
+  async function reorderBookmarks(movedId,targetId) {
+    if (!loaded || saving) return;
     if (!movedId || movedId === targetId) return;
     const from = bookmarks.findIndex(item => item.id === movedId);
     const to = bookmarks.findIndex(item => item.id === targetId);
     if (from < 0 || to < 0) return;
-    const [moved] = bookmarks.splice(from,1); bookmarks.splice(to,0,moved);
-    saveBookmarks(); renderWall(); renderManageList();
+    const next=[...bookmarks];
+    const [moved] = next.splice(from,1); next.splice(to,0,moved);
+    await saveSite(next);
   }
   function renderIconPreview(icon) {
     const preview = $('#icon-preview');
@@ -166,28 +268,32 @@
     $('#url-input').focus();
     window.scrollTo({top:0,behavior:'smooth'});
   }
-  function deleteBookmark(id) {
+  async function deleteBookmark(id) {
+    if (!loaded || saving) return;
     const item=bookmarks.find(entry=>entry.id===id);
     if (!item || !window.confirm(`Remove “${item.title || hostOf(item.url)}” from the wall?`)) return;
-    bookmarks=bookmarks.filter(entry=>entry.id!==id); saveBookmarks(); renderWall(); renderManageList(); showToast('Removed from the wall.');
+    if (await saveSite(bookmarks.filter(entry=>entry.id!==id))) {
+      if ($('#edit-id').value === id) resetLinkForm();
+      showToast('Removed from the shared wall.');
+    }
   }
   function loadSettingsForm() {
     $('#site-title-input').value=settings.title;
     renderIconPreview(settings.icon);
   }
 
-  if (beforeMigration !== bookmarks.length) saveBookmarks();
   updateIdentity();
-  renderWall();
   if (isAdmin) {
-    loadSettingsForm(); renderManageList();
-    $('#settings-form').addEventListener('submit',event => {
+    $('#import-browser').addEventListener('click',importBrowserData);
+    $('#settings-form').addEventListener('submit',async event => {
       event.preventDefault();
-      settings.title=$('#site-title-input').value.trim().slice(0,42) || DEFAULT_TITLE;
-      if (pendingIcon !== null) settings.icon=pendingIcon;
-      else if (clearIconOnSave) settings.icon='';
-      pendingIcon=null; clearIconOnSave=false;
-      saveSettings(); updateIdentity(); renderIconPreview(settings.icon); showToast('Your site identity is saved.');
+      const next={...settings,title:$('#site-title-input').value.trim().slice(0,42) || DEFAULT_TITLE};
+      if (pendingIcon !== null) next.icon=pendingIcon;
+      else if (clearIconOnSave) next.icon='';
+      if (await saveSite(bookmarks,next)) {
+        pendingIcon=null; clearIconOnSave=false;
+        renderIconPreview(settings.icon); showToast('Site identity is now updated for everyone.');
+      }
     });
     $('#site-icon-input').addEventListener('change',event => {
       const file=event.currentTarget.files?.[0];
@@ -200,7 +306,7 @@
       reader.readAsDataURL(file);
     });
     $('#clear-icon').addEventListener('click',() => { pendingIcon=''; clearIconOnSave=true; $('#site-icon-input').value=''; renderIconPreview(''); });
-    $('#bookmark-form').addEventListener('submit',event => {
+    $('#bookmark-form').addEventListener('submit',async event => {
       event.preventDefault();
       let url;
       try { url=normalizeURL($('#url-input').value); } catch(error) { showToast(error.message); $('#url-input').focus(); return; }
@@ -209,8 +315,8 @@
       const previous=bookmarks.find(item=>item.id===editId);
       const ratio=$('#ratio-input').value;
       const item={id:editId || `link-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,url,title:$('#title-input').value.trim() || hostOf(url),ratio:safeRatios.has(ratio)?ratio:'4/3',advisory:$('#advisory-input').checked,image:previous?.image || ''};
-      if (previous) bookmarks=bookmarks.map(entry=>entry.id===editId?item:entry); else bookmarks.unshift(item);
-      saveBookmarks(); renderWall(); renderManageList(); resetLinkForm(); showToast(previous?'Your changes are saved.':'Added to the wall.');
+      const next=previous ? bookmarks.map(entry=>entry.id===editId?item:entry) : [item,...bookmarks];
+      if (await saveSite(next)) { resetLinkForm(); showToast(previous?'Your changes are saved for everyone.':'Added to the shared wall.'); }
     });
     $('#url-input').addEventListener('input',schedulePreview);
     $('#title-input').addEventListener('input',() => { const raw=$('#url-input').value.trim(); if(raw) $('#preview-title').textContent=$('#title-input').value.trim() || hostOf(raw); });
@@ -228,4 +334,5 @@
   });
   $('#age-dialog')?.addEventListener('close',() => { pendingDestination=''; });
   $('#toast')?.addEventListener('click',event => event.currentTarget.classList.remove('show'));
+  loadSite();
 })();
