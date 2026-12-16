@@ -9,8 +9,13 @@
   const esc = (value = '') => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const isAdmin = document.body.dataset.route === 'admin';
   const safeRatios = new Set(['4/3','1/1','16/9','3/4']);
+  const MSHOTS_PREFIX = 'https://s.wordpress.com/mshots/';
+  const PREVIEW_RETRY_DELAY = 9000;
+  const PREVIEW_MAX_RETRIES = 2;
   let toastTimer;
   let previewTimer;
+  let previewRetryTimer;
+  let previewToken = 0;
   let pendingDestination = '';
   let pendingIcon = null;
   let clearIconOnSave = false;
@@ -151,6 +156,23 @@
     return url.href;
   }
   function screenshotURL(url,width=900) { return `https://s.wordpress.com/mshots/v1/${encodeURIComponent(url)}?w=${width}`; }
+  function isMshotsPlaceholder(img) { return img.src.startsWith(MSHOTS_PREFIX) && img.naturalWidth === 400 && img.naturalHeight === 300; }
+  function retryScreenshotURL(src) {
+    try { const parsed=new URL(src); parsed.searchParams.set('retry',String(Date.now())); return parsed.href; }
+    catch { return src; }
+  }
+  function bindThumbnail(img,onFallback) {
+    let retries=PREVIEW_MAX_RETRIES;
+    let timer=0;
+    img.addEventListener('load',() => {
+      if (retries>0 && isMshotsPlaceholder(img)) {
+        retries--;
+        clearTimeout(timer);
+        timer=setTimeout(() => { if (img.isConnected) img.src=retryScreenshotURL(img.src); },PREVIEW_RETRY_DELAY);
+      }
+    });
+    img.addEventListener('error',() => { clearTimeout(timer); onFallback(); });
+  }
   function showToast(message) {
     const toast = $('#toast');
     toast.textContent = message;
@@ -184,7 +206,7 @@
         </button>
       </article>`;
     }).join('');
-    $$('.card-cover img',grid).forEach(img => img.addEventListener('error',() => img.parentElement?.classList.add('no-image')));
+    $$('.card-cover img',grid).forEach(img => bindThumbnail(img,() => img.parentElement?.classList.add('no-image')));
     $$('.card-open',grid).forEach(button => button.addEventListener('click',() => openBookmark(button.dataset.openId)));
   }
   function renderManageList() {
@@ -196,7 +218,7 @@
       const image = item.image || screenshotURL(item.url,220);
       return `<div class="manage-row" draggable="true" data-row-id="${esc(item.id)}"><div class="manage-thumb"><img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer" /></div><div class="manage-info"><strong>${esc(item.title || host)}</strong><small>${esc(host)} · ${safeRatios.has(item.ratio) ? item.ratio.replace('/',' : ') : '4 : 3'}</small></div>${item.advisory ? '<span class="manage-adult">18+</span>' : ''}<div class="manage-actions"><button type="button" data-move="-1" data-move-id="${esc(item.id)}" aria-label="Move ${esc(item.title || host)} up" ${index===0?'disabled':''}>↑</button><button type="button" data-move="1" data-move-id="${esc(item.id)}" aria-label="Move ${esc(item.title || host)} down" ${index===bookmarks.length-1?'disabled':''}>↓</button><button type="button" data-edit-id="${esc(item.id)}" aria-label="Edit ${esc(item.title || host)}">✎</button><button type="button" data-delete-id="${esc(item.id)}" aria-label="Remove ${esc(item.title || host)}">×</button></div></div>`;
     }).join('');
-    $$('.manage-thumb img',list).forEach(img => img.addEventListener('error',() => { const thumb=img.parentElement; img.remove(); if (thumb) thumb.textContent='✳'; }));
+    $$('.manage-thumb img',list).forEach(img => bindThumbnail(img,() => { const thumb=img.parentElement; img.remove(); if (thumb) thumb.textContent='✳'; }));
     $$('[data-edit-id]',list).forEach(button => button.addEventListener('click',() => editBookmark(button.dataset.editId)));
     $$('[data-delete-id]',list).forEach(button => button.addEventListener('click',() => deleteBookmark(button.dataset.deleteId)));
     $$('[data-move-id]',list).forEach(button => button.addEventListener('click',() => moveBookmark(button.dataset.moveId,Number(button.dataset.move))));
@@ -244,26 +266,66 @@
     if (!preview) return;
     preview.innerHTML = icon ? `<img src="${esc(icon)}" alt="Website icon preview" />` : '<span>✳</span>';
   }
-  function setPreview(src) {
+  function setPreviewLabel(text) {
+    const label = $('.preview-copy span');
+    if (label) label.textContent = text;
+  }
+  function clearPreviewTimers() {
+    clearTimeout(previewTimer);
+    clearTimeout(previewRetryTimer);
+  }
+  function setPreview(src,retriesLeft=PREVIEW_MAX_RETRIES) {
+    clearTimeout(previewRetryTimer);
+    const token = ++previewToken;
     const image = $('#preview-image');
     const fallback = $('#preview-fallback');
-    image.onload = () => { image.classList.remove('hidden'); fallback.classList.add('hidden'); };
-    image.onerror = () => { image.classList.add('hidden'); fallback.classList.remove('hidden'); };
-    image.classList.remove('hidden'); fallback.classList.add('hidden');
+    image.onload = null;
+    image.onerror = null;
+    image.removeAttribute('src');
+    setPreviewLabel(src.startsWith(MSHOTS_PREFIX) && retriesLeft < PREVIEW_MAX_RETRIES ? 'GENERATING PREVIEW…' : 'PAGE PREVIEW');
+    image.onload = () => {
+      if (token !== previewToken) return;
+      if (retriesLeft > 0 && isMshotsPlaceholder(image)) {
+        image.classList.add('hidden');
+        fallback.classList.remove('hidden');
+        setPreviewLabel('GENERATING PREVIEW (RELOADING IN 9S)…');
+        previewRetryTimer = setTimeout(() => {
+          if (token !== previewToken) return;
+          setPreview(retryScreenshotURL(src),retriesLeft - 1);
+        },PREVIEW_RETRY_DELAY);
+        return;
+      }
+      setPreviewLabel('PAGE PREVIEW');
+      image.classList.remove('hidden');
+      fallback.classList.add('hidden');
+    };
+    image.onerror = () => {
+      if (token !== previewToken) return;
+      setPreviewLabel('PAGE PREVIEW');
+      image.classList.add('hidden');
+      fallback.classList.remove('hidden');
+    };
+    image.classList.add('hidden');
+    fallback.classList.remove('hidden');
     image.src = src;
   }
   function schedulePreview() {
-    clearTimeout(previewTimer);
+    clearPreviewTimers();
+    previewToken++;
+    setPreviewLabel('PAGE PREVIEW');
     const raw = $('#url-input').value.trim();
     if (!raw) { $('#preview-title').textContent='Waiting on a URL'; $('#preview-image').classList.add('hidden'); $('#preview-fallback').classList.remove('hidden'); return; }
     let url;
-    try { url = normalizeURL(raw); } catch { $('#preview-title').textContent='Add a complete website address'; return; }
+    try { url = normalizeURL(raw); } catch { $('#preview-title').textContent='Add a complete website address'; $('#preview-image').classList.add('hidden'); $('#preview-fallback').classList.remove('hidden'); return; }
     $('#preview-title').textContent = $('#title-input').value.trim() || hostOf(url);
     previewTimer = setTimeout(() => setPreview(screenshotURL(url,550)),500);
   }
   function resetLinkForm() {
     const form = $('#bookmark-form');
     if (!form) return;
+    clearPreviewTimers();
+    previewToken++;
+    setPreviewLabel('PAGE PREVIEW');
     form.reset(); $('#edit-id').value=''; $('#ratio-input').value='4/3';
     $('#link-form-heading').innerHTML='Add a <em>link.</em>';
     $('#save-button').innerHTML='Add to the wall <span>↗</span>';
